@@ -1,0 +1,1 @@
+{"description":"Defined-risk deep-ITM options race bot for predicted.gg paper markets","name":"theta-harbor-desk","private":true,"scripts":{"bind":"node bind.mjs","bot":"node bot.mjs","selftest":"node bot.mjs --selftest && node bind.mjs --selftest"},"type":"module"}
