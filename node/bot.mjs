@@ -79,6 +79,17 @@ export function intrinsic(type, spot, strike) {
   return type === "call" ? Math.max(0, spot - strike) : Math.max(0, strike - spot);
 }
 
+// Expiry from the contract symbol: Deribit BTC_USDC-8JAN27-55000-P or
+// OCC QQQ261231C00560000. Returns ms epoch (21:00 UTC) or null.
+export function parseExpiry(symbol) {
+  const months = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+  let m = /-(\d{1,2})([A-Z]{3})(\d{2})-/.exec(symbol);
+  if (m) return Date.UTC(2000 + Number(m[3]), months[m[2]], Number(m[1]), 21);
+  m = /^[A-Z]+(\d{2})(\d{2})(\d{2})[CP]/.exec(symbol);
+  if (m) return Date.UTC(2000 + Number(m[1]), Number(m[2]) - 1, Number(m[3]), 21);
+  return null;
+}
+
 // A candidate is {symbol, underlying, type, strike, expiryMs, spot, bid,
 // ask, delta, multiplier, qtyIncrement, minQty, priceIncrement, venue}.
 export function candidateOk(c, nowMs, rails = RAILS) {
@@ -302,10 +313,10 @@ async function cycle(state) {
   const guard = dayGuard(dayPnlPct);
   for (const p of open) {
     const c = quoteBySymbol.get(p.symbol);
-    const entry = Number(p.avg_entry_price || p.average_price || 0);
+    const entry = Number(p.avg_cost || p.avg_entry_price || p.average_price || 0);
     const mark = Number(p.mark_price || c?.bid || 0);
     state.peaks[p.symbol] = Math.max(state.peaks[p.symbol] || 0, mark);
-    const expiryMs = c?.expiryMs ?? Date.parse((p.expiration || "2999-01-01") + "T21:00:00Z");
+    const expiryMs = c?.expiryMs ?? parseExpiry(p.symbol) ?? Date.parse((p.expiration || "2999-01-01") + "T21:00:00Z");
     const reason = guard ? `day-${guard}` :
       exitReason({ entryPremium: entry, peakPremium: state.peaks[p.symbol], expiryMs },
         { bid: c?.bid ?? mark }, Date.now());
@@ -329,7 +340,8 @@ async function cycle(state) {
     return c ? `${c.underlying}:${c.type}` : p.symbol;
   }));
   let premiumAtRisk = open.reduce((a, p) =>
-    a + Math.abs(Number(p.qty)) * Number(p.avg_entry_price || 0) * Number(p.multiplier || 1), 0);
+    a + Math.abs(Number(p.qty)) * Number(p.avg_cost || p.avg_entry_price || 0) *
+      Number(p.multiplier || (p.venue === "ALPACA_OPRA" ? 100 : 1)), 0);
   if (process.env.DEBUG === "1") {
     const counts = {};
     for (const c of candidates) {
@@ -392,6 +404,8 @@ function selftest() {
   eq("exit ratchet", exitReason({ entryPremium: 100, peakPremium: 115, expiryMs: now + 9e8 }, { bid: 108 }, now), "ratchet");
   eq("exit time", exitReason({ entryPremium: 100, peakPremium: 100, expiryMs: now + 3600000 }, { bid: 100 }, now), "time");
   eq("exit hold", exitReason({ entryPremium: 100, peakPremium: 104, expiryMs: now + 9e8 }, { bid: 103 }, now), null);
+  eq("parse expiry deribit", parseExpiry("BTC_USDC-8JAN27-55000-P"), Date.UTC(2027, 0, 8, 21));
+  eq("parse expiry occ", parseExpiry("QQQ261231C00560000"), Date.UTC(2026, 11, 31, 21));
   eq("guard lock", dayGuard(0.009), "lock");
   eq("guard breaker", dayGuard(-0.009), "breaker");
   eq("guard none", dayGuard(0.002), null);
