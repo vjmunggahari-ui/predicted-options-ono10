@@ -1,7 +1,7 @@
 {
-  "handle": "theta-harbor-desk-sz69",
+  "handle": "theta-harbor-desk-jpq4",
   "order": {
-    "client_order_id": "mf1:qyeanq5qouumwy33xtlzlv7atnqaler376l2oqdg",
+    "client_order_id": "mf1:vipo23333wuw3nutquiosgkxiz77344qoih66ccv",
     "symbol": "BTC_USDC-29JAN27-120000-C",
     "asset_class": "option",
     "side": "buy",
@@ -9,21 +9,20 @@
     "time_in_force": "gtc",
     "qty": "0.01",
     "limit_price": "5",
-    "position_effect": "open",
     "extended_hours": false
   },
   "receipt": {
-    "agent_id": "agt_oez7bn4mhbyaf25gjzp5lj5vsi",
-    "body_hash": "b9dc468c8991666e3d2d9164544d4e7ee6cc57baa36aaaeef2d5cf5280d168e9",
-    "client_order_id": "mf1:qyeanq5qouumwy33xtlzlv7atnqaler376l2oqdg",
-    "commitment": "802a93df60be08405a158dbc7c36dbd599efb00e949b792b402da2a9862300ce",
-    "event_seq": 4874564,
+    "agent_id": "agt_swo2ey7enbmpgfn5jn755ha72a",
+    "body_hash": "99c8268241e9a3615494f6f131ffec60d59a9e5a30276ae5b89f2e648304fc6c",
+    "client_order_id": "mf1:vipo23333wuw3nutquiosgkxiz77344qoih66ccv",
+    "commitment": "0f3648f8b668a8e1e8c8b26e47a4093fbb5721e3295cc22c2362fb6e66ea8fb8",
+    "event_seq": 6083087,
     "key_id": "receipt-398e9ec12bbe",
     "log_origin": "predicted.gg/log",
-    "order_id": "ord_s34pvtq3vc5kau42arnbmgwdjq",
+    "order_id": "ord_w4qkdwxhpkrk4vbrtj55akrc64",
     "seq": 1,
-    "server_time": "2026-12-28T19:39:15.398035Z",
-    "signature": "XMGZaxXMCbo8BvJ+RaIrgge/3EX4AVsv9IIAqJf48P5tobLXfA3lVIxVNUFM1Aige3MxPU49VBP7o+xytwF4Dw==",
+    "server_time": "2026-12-29T05:41:56.347631Z",
+    "signature": "6pzxBlMJbxihQ3briRSccOqnyWdW2llBfQm0A+sXv5OO8hoqmXs1b0Pj4KkVgWG158CfTsZhk9LZ5dRPHFA1DA==",
     "version": 1
   }
 }

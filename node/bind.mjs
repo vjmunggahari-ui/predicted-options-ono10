@@ -75,7 +75,9 @@ async function main() {
     time_in_force: "gtc",
     qty: process.env.BIND_QTY || "0.01",
     limit_price: process.env.BIND_LIMIT || "5",
-    position_effect: "open",
+    // No position_effect: the checker canonicalizes the order without
+    // it, so the venue receipt body_hash only matches when the bind
+    // request omits the field entirely.
     extended_hours: false,
   };
   const res = await fetchRetry(`${API}/v1/orders`, {
