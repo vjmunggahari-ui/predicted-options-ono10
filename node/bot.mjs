@@ -354,10 +354,15 @@ async function cycle(state) {
   if (state.haltedDay === today) { saveState(state); return; }
 
   // Entries under the rails.
-  const heldKeys = new Set(open.map((p) => {
+  // Up to 3 strikes per underlying+direction: v1's one-per-key rule left
+  // the desk unable to add premium once BTC/ETH call+put were all held,
+  // which starved fills (gate needs >=10) and convexity alike.
+  const heldCounts = new Map();
+  for (const p of open) {
     const c = quoteBySymbol.get(p.symbol);
-    return c ? `${c.underlying}:${c.type}` : p.symbol;
-  }));
+    const k = c ? `${c.underlying}:${c.type}` : p.symbol;
+    heldCounts.set(k, (heldCounts.get(k) || 0) + 1);
+  }
   let premiumAtRisk = open.reduce((a, p) =>
     a + Math.abs(Number(p.qty)) * Number(p.avg_cost || p.avg_entry_price || 0) *
       Number(p.multiplier || (p.venue === "ALPACA_OPRA" ? 100 : 1)), 0);
@@ -380,7 +385,7 @@ async function cycle(state) {
   for (const c of ranked) {
     if (openCount >= RAILS.maxPositions) break;
     const key = `${c.underlying}:${c.type}`;
-    if (heldKeys.has(key)) continue;
+    if ((heldCounts.get(key) || 0) >= 3) continue;
     const qty = sizeQty(c, equity);
     if (!qty) continue;
     const premium = qty * c.ask * c.multiplier;
@@ -392,7 +397,7 @@ async function cycle(state) {
       time_in_force: "day", qty: dec(qty), limit_price: dec(limit),
       position_effect: "open",
     });
-    heldKeys.add(key); openCount += 1;
+    heldCounts.set(key, (heldCounts.get(key) || 0) + 1); openCount += 1;
     premiumAtRisk += premium; state.dayNewPremium += premium;
     console.log("entry", c.symbol, "qty", qty, "premium", premium.toFixed(2),
       "delta", c.delta.toFixed(2),
