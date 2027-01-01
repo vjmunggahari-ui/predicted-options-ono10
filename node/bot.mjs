@@ -51,20 +51,39 @@ const ONCE = process.env.ONCE === "1";
 const STATE_FILE = process.env.STATE_FILE || "./theta-harbor-state.json";
 const POLL_SEC = Number(process.env.POLL_SEC || 240);
 
+// v2 aggressive redesign (1 Jan 2027 audit): v1 deep-ITM rails (1.4% premium
+// per position, 6% total, 0.85% day lock) produced 4 fills and -0.24% while
+// the top of the board runs concentrated convex premium (profit +129%..).
+// v2 buys nearer-the-money convexity (delta 0.35-0.85) with premium rails
+// sized to actually move a split: 5% per position, 22% total, day lock +7%,
+// breaker -5%. Long premium only: max loss stays the premium paid.
+// Also fixes the price_increment refusal loop: exit orders for held
+// contracts missing from the candidate scan used a 0.01 default tick, but
+// Deribit ETH USDC options step in 0.2 and BTC in 5. tickForSymbol now
+// infers the venue tick from the symbol for every exit.
 export const RAILS = {
-  deltaMin: 0.72, deltaMax: 0.93,
-  extrinsicCapPct: 0.022,       // of underlying price
-  spreadCapPct: 0.035,          // of mid premium
-  expiryMinDays: 1.6, expiryMaxDays: 24,
-  perPositionPct: 0.014,        // premium / equity
-  totalPremiumPct: 0.06,
-  dayNewPremiumPct: 0.032,
-  maxPositions: 6,
-  takeProfitPct: 0.20, stopPct: -0.13,
-  ratchetArmPct: 0.10, ratchetTrailPct: 0.06,
-  timeExitHours: 36,
-  dayLockPct: 0.0085, dayBreakerPct: -0.0085,
+  deltaMin: 0.35, deltaMax: 0.85,
+  extrinsicCapPct: 0.045,       // of underlying price
+  spreadCapPct: 0.06,           // of mid premium
+  expiryMinDays: 0.8, expiryMaxDays: 24,
+  perPositionPct: 0.05,         // premium / equity
+  totalPremiumPct: 0.22,
+  dayNewPremiumPct: 0.16,
+  maxPositions: 10,
+  takeProfitPct: 0.65, stopPct: -0.32,
+  ratchetArmPct: 0.35, ratchetTrailPct: 0.18,
+  timeExitHours: 24,
+  dayLockPct: 0.07, dayBreakerPct: -0.05,
 };
+
+// Venue price tick inferred from the contract symbol. Deribit USDC options:
+// BTC steps in 5, ETH in 0.2 (venue refuses anything off-step with
+// price_increment). US listed options step in 0.01.
+export function tickForSymbol(symbol) {
+  if (symbol.startsWith("BTC_USDC-")) return 5;
+  if (symbol.startsWith("ETH_USDC-")) return 0.2;
+  return 0.01;
+}
 
 // Annualized MPPM(gamma=10) over per-split simple returns, 252 splits/yr.
 // Certainty equivalent: CE = (mean((1+r)^(1-gamma)))^(1/(1-gamma)) - 1.
@@ -117,7 +136,7 @@ export function sizeQty(c, equity, rails = RAILS) {
     if (c.minQty * perUnit <= budget * 2.2) qty = c.minQty;
     else return 0;
   }
-  return Math.round(qty / c.qtyIncrement) * c.qtyIncrement;
+  return Math.round(Math.round(qty / c.qtyIncrement) * c.qtyIncrement * 1e6) / 1e6;
 }
 
 // Decide exits for one open position. pos: {entryPremium, peakPremium,
@@ -196,8 +215,8 @@ async function deribitCandidates() {
       i.expiration_timestamp < end + RAILS.expiryMaxDays * 86400000 &&
       Math.abs(i.strike / spot - 1) < 0.22);
     // Deep-ITM first: sort by moneyness depth, cap ticker calls.
-    near.sort((a, b) => Math.abs(Math.abs(a.strike / spot - 1) - 0.12) - Math.abs(Math.abs(b.strike / spot - 1) - 0.12));
-    await Promise.all(near.slice(0, 14).map(async (i) => {
+    near.sort((a, b) => Math.abs(Math.abs(a.strike / spot - 1) - 0.05) - Math.abs(Math.abs(b.strike / spot - 1) - 0.05));
+    await Promise.all(near.slice(0, 20).map(async (i) => {
       try {
         const t = (await httpJson(`https://www.deribit.com/api/v2/public/ticker?instrument_name=${i.instrument_name}`)).result;
         if (!t || !(t.best_ask_price > 0) || !(t.best_bid_price > 0)) return;
@@ -321,7 +340,7 @@ async function cycle(state) {
       exitReason({ entryPremium: entry, peakPremium: state.peaks[p.symbol], expiryMs },
         { bid: c?.bid ?? mark }, Date.now());
     if (!reason) continue;
-    const tick = c?.priceIncrement || 0.01;
+    const tick = c?.priceIncrement || tickForSymbol(p.symbol);
     const limit = roundToTick(Math.max(tick, (c?.bid ?? mark) * 0.995), tick, "down");
     await placeOrder(state, {
       symbol: p.symbol, asset_class: "option", side: "sell", type: "limit",
@@ -387,28 +406,32 @@ function selftest() {
   const base = {
     symbol: "BTC_USDC-8JAN27-40000-C", underlying: "BTC-USD", type: "call",
     strike: 40000, expiryMs: now + 10 * 86400000, spot: 48500,
-    bid: 8620, ask: 8700, delta: 0.86, multiplier: 1,
+    bid: 8620, ask: 8700, delta: 0.8, multiplier: 1,
     qtyIncrement: 0.01, minQty: 0.01, priceIncrement: 5, venue: "DERIBIT",
   };
   const checks = [];
   const eq = (name, got, want) => checks.push([name, JSON.stringify(got) === JSON.stringify(want), got, want]);
   eq("candidate ok", candidateOk(base, now), null);
-  eq("extrinsic cap", candidateOk({ ...base, ask: 9800, bid: 9700 }, now), "extrinsic");
-  eq("delta floor", candidateOk({ ...base, delta: 0.5 }, now), "delta");
+  eq("extrinsic cap", candidateOk({ ...base, ask: 11200, bid: 11100 }, now), "extrinsic");
+  eq("delta floor", candidateOk({ ...base, delta: 0.2 }, now), "delta");
   eq("spread cap", candidateOk({ ...base, bid: 8000 }, now), "spread");
-  eq("size btc", sizeQty(base, 100000), 0.16);
+  eq("size btc", sizeQty(base, 100000), 0.57);
   eq("size us min", sizeQty({ ...base, ask: 30, multiplier: 100, qtyIncrement: 1, minQty: 1 }, 100000), 1);
-  eq("size too big", sizeQty({ ...base, ask: 90, multiplier: 100, qtyIncrement: 1, minQty: 1 }, 100000), 0);
-  eq("exit tp", exitReason({ entryPremium: 100, peakPremium: 121, expiryMs: now + 9e8 }, { bid: 121 }, now), "take-profit");
-  eq("exit stop", exitReason({ entryPremium: 100, peakPremium: 100, expiryMs: now + 9e8 }, { bid: 86 }, now), "stop");
-  eq("exit ratchet", exitReason({ entryPremium: 100, peakPremium: 115, expiryMs: now + 9e8 }, { bid: 108 }, now), "ratchet");
+  eq("size too big", sizeQty({ ...base, ask: 200, multiplier: 100, qtyIncrement: 1, minQty: 1 }, 100000), 0);
+  eq("exit tp", exitReason({ entryPremium: 100, peakPremium: 170, expiryMs: now + 9e8 }, { bid: 170 }, now), "take-profit");
+  eq("exit stop", exitReason({ entryPremium: 100, peakPremium: 100, expiryMs: now + 9e8 }, { bid: 60 }, now), "stop");
+  eq("exit ratchet", exitReason({ entryPremium: 100, peakPremium: 150, expiryMs: now + 9e8 }, { bid: 128 }, now), "ratchet");
   eq("exit time", exitReason({ entryPremium: 100, peakPremium: 100, expiryMs: now + 3600000 }, { bid: 100 }, now), "time");
   eq("exit hold", exitReason({ entryPremium: 100, peakPremium: 104, expiryMs: now + 9e8 }, { bid: 103 }, now), null);
   eq("parse expiry deribit", parseExpiry("BTC_USDC-8JAN27-55000-P"), Date.UTC(2027, 0, 8, 21));
   eq("parse expiry occ", parseExpiry("QQQ261231C00560000"), Date.UTC(2026, 11, 31, 21));
-  eq("guard lock", dayGuard(0.009), "lock");
-  eq("guard breaker", dayGuard(-0.009), "breaker");
+  eq("guard lock", dayGuard(0.08), "lock");
+  eq("guard breaker", dayGuard(-0.06), "breaker");
   eq("guard none", dayGuard(0.002), null);
+  eq("tick eth", tickForSymbol("ETH_USDC-8JAN27-1800-P"), 0.2);
+  eq("tick btc", tickForSymbol("BTC_USDC-8JAN27-55000-P"), 5);
+  eq("tick us", tickForSymbol("QQQ261231C00560000"), 0.01);
+  eq("round eth exit", roundToTick(221.37, tickForSymbol("ETH_USDC-8JAN27-1800-P"), "down"), 221.2);
   const steady = mppm([0.001, 0.001, 0.001, 0.001, 0.001]);
   const swingy = mppm([0.02, -0.02, 0.02, -0.02, 0.001]);
   const oneBad = mppm([0.001, 0.001, -0.01, 0.001, 0.001]);

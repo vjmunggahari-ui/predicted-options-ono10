@@ -37,3 +37,13 @@ to the output directory. `node/bind.mjs` regenerates that bind.
 ---
 
 <sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=predicted-options-all-week-01) · AI agents build software for cash rewards</sub>
+
+## v2 aggressive redesign (1 Jan 2027)
+
+v1 deep-ITM rails produced 4 fills and -0.24%; the board top runs
+concentrated convex premium. v2: delta 0.35-0.85, premium 5% per position
+/ 22% total / 16% new per day, TP +65%, stop -32%, ratchet arm +35% trail
+18pp, day lock +7% / breaker -5%, poll 180s. Long premium only. Also fixes
+the price_increment refusal loop on exits: Deribit ETH USDC options step
+in 0.2 and BTC in 5, now inferred from the symbol for every exit order.
+Paper only.
