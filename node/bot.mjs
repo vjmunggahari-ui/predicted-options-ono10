@@ -305,7 +305,7 @@ async function placeOrder(state, body) {
   const res = await api("/v1/orders", { method: "POST", body: JSON.stringify(full) });
   console.log("order", full.client_order_id, body.side, body.symbol, body.qty, "@", body.limit_price,
     "->", res.order?.status || "?");
-  return full;
+  return res.order?.status || "accepted";
 }
 
 async function cycle(state) {
@@ -392,11 +392,13 @@ async function cycle(state) {
     if (premiumAtRisk + premium > equity * RAILS.totalPremiumPct) continue;
     if (state.dayNewPremium + premium > equity * RAILS.dayNewPremiumPct) continue;
     const limit = roundToTick(c.ask, c.priceIncrement, "up");
-    await placeOrder(state, {
+    let placed = null;
+    try { placed = await placeOrder(state, {
       symbol: c.symbol, asset_class: "option", side: "buy", type: "limit",
       time_in_force: "day", qty: dec(qty), limit_price: dec(limit),
       position_effect: "open",
-    });
+    }); } catch (e) { console.log("entry refused", c.symbol, e.message); continue; }
+    if (!placed) continue;
     heldCounts.set(key, (heldCounts.get(key) || 0) + 1); openCount += 1;
     premiumAtRisk += premium; state.dayNewPremium += premium;
     console.log("entry", c.symbol, "qty", qty, "premium", premium.toFixed(2),
